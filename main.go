@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -43,14 +44,23 @@ func main() {
 	}
 	defer conn.Close(ctx)
 
-	var result int
-	err = conn.QueryRow(ctx, "SELECT 1").Scan(&result)
-	if err != nil {
-		slog.Error("failed to query postgres", "error", err)
+	slog.Info("connected successfully")
+
+	http.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := conn.Ping(r.Context()); err != nil {
+			slog.Error("health check failed", "error", err)
+			http.Error(w, "unhealthy", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprintln(w, "ok")
+	})
+
+	slog.Info("starting health probe server", "port", 8080)
+	if err := http.ListenAndServe(":8080", nil); err != nil {
+		slog.Error("health probe server failed", "error", err)
 		os.Exit(1)
 	}
-
-	slog.Info("connected successfully")
 }
 
 func getEntraToken(ctx context.Context) (string, error) {
